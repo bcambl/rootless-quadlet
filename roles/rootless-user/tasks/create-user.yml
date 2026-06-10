@@ -1,0 +1,74 @@
+---
+
+- name: add service user
+  ansible.builtin.user:
+    name: "{{ service_user }}"
+    home: "{{ service_home }}"
+    shell: "{{ service_shell }}"
+    createhome: true
+    system: true
+    state: present
+  register: add_service_user
+
+- name: update account with loginctl enable-linger
+  ansible.builtin.shell: "loginctl enable-linger '{{ service_user }}'"
+  when: add_service_user.changed
+
+- name: retrieve last subuid from /etc/subuid
+  ansible.builtin.shell: "tail -n 1 /etc/subuid | awk -F: '{print $2}'"
+  register: last_subuid
+  when: add_service_user.changed
+
+- name: determine next subuid
+  vars:
+    next_subuid: "{{ last_subuid.stdout|int + 65536 }}"
+  set_fact:
+    next_subuid: "{{ next_subuid }}"
+  when: add_service_user.changed
+
+- name: retrieve last subgid from /etc/subgid
+  ansible.builtin.shell: "tail -n 1 /etc/subgid | awk -F: '{print $2}'"
+  register: last_subgid
+  when: add_service_user.changed
+
+- name: determine next subgid
+  vars:
+    next_subgid: "{{ last_subgid.stdout|int + 65536 }}"
+  set_fact:
+    next_subgid: "{{ next_subgid }}"
+  when: add_service_user.changed
+
+- name: debug next subgid and subgid
+  ansible.builtin.debug:
+    msg: "next_subuid: {{ next_subuid }} next_subgid: {{ next_subgid }}"
+  when: add_service_user.changed
+
+- name: set subuid and subgid for service user
+  vars:
+    subuid_range: "{{ next_subuid|int + 65535 }}"
+    subgid_range: "{{ next_subgid|int + 65535 }}"
+  ansible.builtin.shell: "usermod --add-subuids {{ next_subuid }}-{{ subuid_range }} --add-subgids {{ next_subgid }}-{{ subgid_range }} {{ service_user }}"
+  when: add_service_user.changed
+
+- name: ensure selinux is configured for server user home directory
+  community.general.sefcontext:
+    target: "{{ service_home }}(/.+)?"
+    setype: user_home_dir_t
+    state: present
+  when: add_service_user.changed
+
+- name: ensure user has export XDG_RUNTIME_DIR in .bashrc
+  ansible.builtin.lineinfile:
+    path: "{{ service_home }}/.bashrc"
+    line: "export XDG_RUNTIME_DIR=/run/user/$(id -u)"
+    create: yes
+    state: present
+  when: add_service_user.changed
+
+- name: ensure user home contains .config/containers/systemd
+  ansible.builtin.file:
+    path: "{{ service_home }}/.config/containers/systemd"
+    state: directory
+    owner: "{{ service_user }}"
+    group: "{{ service_group }}"
+  when: add_service_user.changed

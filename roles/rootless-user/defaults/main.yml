@@ -1,0 +1,7 @@
+---
+
+service_user: containeruser
+service_group: "{{ service_user }}"
+service_home: "/var/lib/{{ service_user }}"
+service_shell: /sbin/nologin
+

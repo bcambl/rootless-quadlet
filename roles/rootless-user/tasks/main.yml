@@ -1,0 +1,7 @@
+---
+
+- name: install dependencies
+  ansible.builtin.include_tasks: install-packages.yml
+
+- name: create rootless quadlet container user
+  ansible.builtin.include_tasks: create-user.yml
